@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Draftly Project Recommender</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f4f4f4; }
+        .form-section { margin-bottom: 20px; }
+        input, select { padding: 5px; margin-right: 10px; }
+        .card { background: #fff; padding: 15px; margin-bottom: 15px; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); }
+        .skills, .skills-to-learn { margin: 5px 0; }
+        .tag { display: inline-block; background: #007bff; color: #fff; padding: 3px 7px; border-radius: 4px; margin-right: 5px; font-size: 12px; }
+        .tag-new { background: #28a745; }
+        .roadmap { margin-top: 10px; font-size: 14px; }
+        label { font-weight: bold; }
+    </style>
+</head>
+<body>
+    <h1>Draftly: Project Recommender</h1>
+
+    <div class="form-section">
+        <label>Skills (comma-separated):</label>
+        <input type="text" id="skills" placeholder="Java, Python, SQL">
+        
+        <label>Level:</label>
+        <select id="level">
+            <option value="">Any</option>
+            <option value="beginner">Beginner</option>
+            <option value="intermediate">Intermediate</option>
+            <option value="advanced">Advanced</option>
+        </select>
+
+        <label>Domain:</label>
+        <input type="text" id="domain" placeholder="Optional e.g., AI">
+
+        <label>Complexity:</label>
+        <select id="complexity">
+            <option value="basic">Basic</option>
+            <option value="pro">Pro</option>
+        </select>
+
+        <button onclick="getProjects()">Get Projects</button>
+    </div>
+
+    <div id="projects"></div>
+
+    <script>
+        async function getProjects() {
+            const skillsInput = document.getElementById('skills').value;
+            const level = document.getElementById('level').value;
+            const domain = document.getElementById('domain').value;
+            const complexity = document.getElementById('complexity').value;
+
+            const skills = skillsInput ? skillsInput.split(',').map(s => s.trim()) : [];
+
+            const response = await fetch('http://127.0.0.1:5000/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ skills, level, domain, complexity })
+            });
+
+            const data = await response.json();
+            displayProjects(data);
+        }
+
+        function displayProjects(projects) {
+            const container = document.getElementById('projects');
+            container.innerHTML = '';
+
+            if (projects.length === 0) {
+                container.innerHTML = '<p>No projects found.</p>';
+                return;
+            }
+
+            projects.forEach(p => {
+                const card = document.createElement('div');
+                card.className = 'card';
+
+                card.innerHTML = `
+                    <h3>${p.title}</h3>
+                    <p><strong>Domain:</strong> ${p.domain}</p>
+                    <p><strong>Difficulty:</strong> ${p.difficulty} | <strong>Time:</strong> ${p.time} | <strong>Team:</strong> ${p.team}</p>
+                    <div class="skills"><strong>Skills:</strong> ${p.skills.map(s => `<span class="tag">${s}</span>`).join('')}</div>
+                    <div class="skills-to-learn"><strong>Skills to Learn:</strong> ${p.skills_to_learn.map(s => `<span class="tag tag-new">${s}</span>`).join('')}</div>
+                    <div class="roadmap"><strong>Roadmap:</strong>
+                        <ol>${p.roadmap.map(step => `<li>${step}</li>`).join('')}</ol>
+                    </div>
+                `;
+
+                container.appendChild(card);
+            });
+        }
+    </script>
+</body>
+</html>
