@@ -19,15 +19,15 @@ def generate_project(user_skills=None, level=None, domain=None, complexity="basi
         "advanced": [4, 5]
     }
     
-    # 1. Level Filter (Strict Requirement)
+    # 1. Level Filter
     target_levels = level_map.get(level.lower() if level else "", [1, 2, 3, 4, 5])
     filtered_projects = [p for p in projects if p['difficulty'] in target_levels]
     
     if not filtered_projects:
-        message = "no projects in the difficulty level and show projects with other difficulty levels."
+        message = "No exact level match, showing general projects."
         filtered_projects = projects 
 
-    # 2. Domain Filter (Strict Priority)
+    # 2. Domain Filter
     if domain:
         domain_match = [
             p for p in filtered_projects 
@@ -36,21 +36,27 @@ def generate_project(user_skills=None, level=None, domain=None, complexity="basi
         if domain_match:
             filtered_projects = domain_match
         else:
-            message = f"{message} no projects in domain and show other projects with same difficulty".strip()
-            # Keep filtered_projects (which are level-filtered)
+            message = f"{message} No domain match, showing other projects.".strip()
 
     # 3. Handle Skill Matching / Random Selection
-    # If no skills, or level/domain filters resulted in random selection needs
     if not user_skills:
-        # random.sample ensures no duplicate projects are selected
+        # Backfill if filters are too strict to reach 6
+        if len(filtered_projects) < 6:
+            extra_needed = 6 - len(filtered_projects)
+            pool = [p for p in projects if p not in filtered_projects]
+            filtered_projects += random.sample(pool, min(extra_needed, len(pool)))
+        
         selected = random.sample(filtered_projects, k=min(6, len(filtered_projects)))
         return _format_projects(selected, user_skills, c, message)
 
-    # Compute TF-IDF similarity for skilled users
+    # 4. Compute TF-IDF Similarity
     user_input = " ".join([s.lower() for s in user_skills])
     corpus = [" ".join([skill.lower() for skill in p['skills']]) for p in filtered_projects]
 
     vectorizer = TfidfVectorizer()
+    if not corpus:
+        return _format_projects(random.sample(projects, 6), user_skills, c, "Fallback")
+
     tfidf_matrix = vectorizer.fit_transform(corpus + [user_input])
     similarity = cosine_similarity(tfidf_matrix[-1], tfidf_matrix[:-1])
     scores = list(enumerate(similarity[0]))
@@ -59,17 +65,33 @@ def generate_project(user_skills=None, level=None, domain=None, complexity="basi
     top_projects = []
     for i, score in scores:
         p = filtered_projects[i]
-        # Logic to format and adjust complexity
         top_projects.append(_build_project_dict(p, user_skills, c, score, message))
-        if len(top_projects) == 3:
+        # FIXED: Limit changed from 3 to 6
+        if len(top_projects) == 6:
             break
+
+    # 5. FINAL BACKFILL: Ensure 6 projects even if filtered pool was small
+    if len(top_projects) < 6:
+        already_picked_titles = [tp['title'] for tp in top_projects]
+        remaining = [p for p in projects if p['title'] not in already_picked_titles]
+        num_needed = 6 - len(top_projects)
+        
+        extras = random.sample(remaining, min(num_needed, len(remaining)))
+        for p in extras:
+            # Add extras with a match score of 0
+            top_projects.append(_build_project_dict(p, user_skills, c, 0, message))
 
     return top_projects
 
 def _build_project_dict(p, user_skills, c, score, message):
     difficulty = min(int(p['difficulty'] * c['difficulty_factor']), 5)
-    time = f"{int(int(p['time'].split()[0]) * c['time_factor'])} weeks"
-    team = f"{int(int(p['team'].split()[0]) * c['team_factor'])} members" if "member" in p['team'] else p['team']
+    
+    # Handle time/team formatting carefully to avoid errors
+    time_val = p['time'].split()[0]
+    time = f"{int(int(time_val) * c['time_factor'])} weeks"
+    
+    team_val = p['team'].split()[0]
+    team = f"{int(int(team_val) * c['team_factor'])} members" if "member" in p['team'] else p['team']
     
     return {
         "title": p["title"],
@@ -79,10 +101,10 @@ def _build_project_dict(p, user_skills, c, score, message):
         "time": time,
         "team": team,
         "roadmap": p.get("roadmap", ["Design DB", "Build backend", "Integrate frontend", "Test", "Deploy"]),
-        "match_score": round(score, 2) if score is not None else None,
+        "match_score": round(float(score), 2) if score is not None else 0,
         "domain": p.get("domain", "General"),
         "status": message
     }
 
 def _format_projects(project_list, user_skills, complexity_factors, message):
-    return [_build_project_dict(p, user_skills, complexity_factors, None, message) for p in project_list]
+    return [_build_project_dict(p, user_skills, complexity_factors, 0, message) for p in project_list]
